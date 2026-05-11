@@ -1,0 +1,36 @@
+- name: Configure secure access to services
+  hosts: app_servers
+  become: yes
+  vars_files:
+    - secrets.yml
+
+  tasks:
+    - name: Step 0 - Install the ACL package (required for user switching)
+      apt:
+        name: acl
+        state: present
+
+    # --- REDIS ---
+    - name: REDIS | Set password from vault
+      lineinfile:
+        path: /etc/redis/redis.conf
+        regexp: '^# requirepass|^requirepass '
+        line: "requirepass {{ vault_redis_password }}"
+      notify: Restart Redis
+
+    # --- RABBITMQ ---
+    - name: RABBITMQ | Add administrator from Vault
+      community.rabbitmq.rabbitmq_user:
+        user: "{{ vault_rabbit_user }}"
+        password: "{{ vault_rabbit_password }}"
+        tags: administrator
+        permissions:
+          - vhost: /
+            configure_priv: .*
+            write_priv: .*
+            read_priv: .*
+        state: present
+
+  handlers:
+    - name: Restart Redis
+      service: { name: redis-server, state: restarted }
